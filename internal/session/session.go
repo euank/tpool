@@ -10,6 +10,7 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/google/uuid"
+	"github.com/hinshun/vt10x"
 )
 
 type Session struct {
@@ -20,7 +21,8 @@ type Session struct {
 	pty     *os.File
 	cmd     *exec.Cmd
 	clients map[string]io.Writer
-	mu      sync.RWMutex
+	vterm   vt10x.Terminal
+	mu      sync.Mutex
 	done    chan struct{}
 }
 
@@ -69,6 +71,7 @@ func (m *Manager) Create(name string, cols, rows int) (*Session, error) {
 		pty:     ptmx,
 		cmd:     cmd,
 		clients: make(map[string]io.Writer),
+		vterm:   vt10x.New(vt10x.WithSize(cols, rows)),
 		done:    make(chan struct{}),
 	}
 
@@ -130,11 +133,12 @@ func (s *Session) readLoop() {
 		data := make([]byte, n)
 		copy(data, buf[:n])
 
-		s.mu.RLock()
+		s.mu.Lock()
+		s.vterm.Write(data)
 		for _, w := range s.clients {
 			w.Write(data)
 		}
-		s.mu.RUnlock()
+		s.mu.Unlock()
 	}
 }
 
@@ -148,10 +152,22 @@ func (s *Session) Write(p []byte) (int, error) {
 }
 
 func (s *Session) Resize(cols, rows int) error {
+	s.mu.Lock()
+	s.vterm.Resize(cols, rows)
+	s.mu.Unlock()
 	return pty.Setsize(s.pty, &pty.Winsize{
 		Cols: uint16(cols),
 		Rows: uint16(rows),
 	})
+}
+
+// ScreenState returns the current virtual terminal rendered as ANSI escape
+// sequences, suitable for sending to a newly connecting client.
+func (s *Session) ScreenState() []byte {
+	s.mu.Lock()
+	screen := renderScreen(s.vterm)
+	s.mu.Unlock()
+	return screen
 }
 
 func (s *Session) AddClient(id string, w io.Writer) {
@@ -167,8 +183,8 @@ func (s *Session) RemoveClient(id string) {
 }
 
 func (s *Session) ClientCount() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return len(s.clients)
 }
 
