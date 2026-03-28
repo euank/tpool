@@ -457,10 +457,8 @@ func runAttachedSession(client *Client, sessionID string) error {
 	}
 	defer term.Restore(int(os.Stdin.Fd()), oldState)
 
-	// Clear screen and move cursor to top-left, then request shell to redraw
-	os.Stdout.WriteString("\033[2J\033[H")
-	// Send Ctrl+L to the session to trigger a redraw
-	client.SendInput([]byte{0x0c})
+	// Send a resize event so the session redraws for the new client
+	client.SendResize(cols, rows)
 
 	done := make(chan struct{})
 
