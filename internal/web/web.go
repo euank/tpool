@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/esk/tpool/internal/config"
@@ -203,7 +204,11 @@ func (s *Server) buildTrafficPolicy() string {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+	// Serve index.html for all paths not handled by other routes (SPA routing).
+	// Session names appear as URL paths like /my-session.
+	if strings.HasPrefix(r.URL.Path, "/static/") ||
+		strings.HasPrefix(r.URL.Path, "/api/") ||
+		strings.HasPrefix(r.URL.Path, "/ws/") {
 		http.NotFound(w, r)
 		return
 	}
