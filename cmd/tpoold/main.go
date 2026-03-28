@@ -265,16 +265,31 @@ func (c *clientHandler) handleAttach(msg *protocol.Message) error {
 	}
 
 	c.outputBuf = &outputBuffer{ch: c}
-	sess.AddClient(c.clientID, c.outputBuf)
+	screenState := sess.ScreenState()
 	c.attached = sess
 	c.attachMu.Unlock()
+
+	slog.Info("Client attached", "client", c.clientID, "session", sess.ID)
+
+	// Send OK first — the client blocks on this to confirm attach succeeded.
+	if err := c.sendOK(); err != nil {
+		return err
+	}
+
+	// Send the captured screen state before joining the live broadcast,
+	// so it arrives before any live output.
+	if len(screenState) > 0 {
+		c.outputBuf.Write(screenState)
+	}
+
+	// Now add the client to the broadcast list for live output.
+	sess.AddClient(c.clientID, c.outputBuf)
 
 	if payload.Cols > 0 && payload.Rows > 0 {
 		sess.Resize(payload.Cols, payload.Rows)
 	}
 
-	slog.Info("Client attached", "client", c.clientID, "session", sess.ID)
-	return c.sendOK()
+	return nil
 }
 
 func (c *clientHandler) handleDetach() error {
